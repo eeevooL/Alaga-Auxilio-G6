@@ -78,12 +78,22 @@ pip install -r requirements.txt
 Make a file named `.env` in the main project folder (`Alaga-Auxilio-G6/.env`) and paste this:
 
 ```env
+DEBUG=True
+SECRET_KEY=paste-a-long-random-string-here
+ALLOWED_HOSTS=127.0.0.1,localhost
 DB_NAME=postgres
 DB_USER=postgres.your-project-ref
 DB_PASSWORD=your_actual_database_password
 DB_HOST=aws-0-region.pooler.supabase.com
 DB_PORT=5432
 ```
+
+A copy of this template is in `.env.example`. The `.env` file is in `.gitignore` and must never be committed.
+
+- `DEBUG` is `False` unless you set it to `True` here. Use `True` only on your own computer.
+- `SECRET_KEY`: generate one with
+  `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`
+- To see the custom 404/500 pages, set `DEBUG=False` and start the server with `python manage.py runserver 8080 --insecure` so the CSS still loads.
 
 You can find these details in Supabase under **Project Settings → Database**.
 
@@ -107,8 +117,26 @@ Then open **http://127.0.0.1:8080** in your browser.
 
 ---
 
-### Step 5: Optional Background Task for Missed Doses
-To automatically mark past unrecorded doses for today as missed:
+### Step 5: Missed doses
+Doses that nobody logs within 2 hours are marked **Missed** automatically whenever someone opens *Today's Doses*. You can also run the same check by hand:
 ```powershell
 python manage.py mark_missed_doses
 ```
+
+---
+
+### Step 6: Run the automated tests
+```powershell
+python manage.py test
+```
+The tests use a temporary in-memory SQLite database, so they never touch Supabase and do not need your `.env` database settings. To run them against PostgreSQL instead, add `TEST_DB=postgres` to `.env`. To run only one app: `python manage.py test care` or `python manage.py test accounts`.
+
+---
+
+## Increment 3: Hardening (no new features)
+- **PD2 issues fixed:** in-app dose reminders (ISS-01), automatic Missed marking (ISS-02), safe `?next=` redirect on login (ISS-03), secrets and `DEBUG` moved to `.env` (ISS-04).
+- **Access control:** every care view requires login; roles are checked inside the view; users only reach records of care profiles they belong to (other IDs return 404).
+- **Validation:** server-side checks on every care form (dates, duplicates, reminder range, text length) with clear success and error messages.
+- **Error pages:** custom 403, 404 and 500 pages (no Django debug page when `DEBUG=False`).
+- **Safe deletes:** delete and remove actions show a confirmation page and only change data on POST.
+- **Tests:** automated tests for the core feature and the standard features (`python manage.py test`).
