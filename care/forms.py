@@ -36,11 +36,38 @@ class CareProfileForm(forms.ModelForm):
             'emergency_medical_notes': forms.Textarea(attrs=_input(rows=3)),
         }
 
+    TEXT_LIMIT = 1000
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
     def clean_full_name(self):
         name = self.cleaned_data['full_name'].strip()
         if len(name) < 2:
             raise forms.ValidationError('Please enter the relative\'s full name.')
+        if self.user is not None:
+            same_name = CareProfile.objects.filter(
+                created_by=self.user, is_active=True, full_name__iexact=name
+            ).exclude(pk=self.instance.pk)
+            if same_name.exists():
+                raise forms.ValidationError('You already have a care profile with this name.')
         return name
+
+    def _limited(self, field):
+        value = self.cleaned_data.get(field, '').strip()
+        if len(value) > self.TEXT_LIMIT:
+            raise forms.ValidationError(f'Please keep this under {self.TEXT_LIMIT} characters.')
+        return value
+
+    def clean_conditions(self):
+        return self._limited('conditions')
+
+    def clean_allergies(self):
+        return self._limited('allergies')
+
+    def clean_emergency_medical_notes(self):
+        return self._limited('emergency_medical_notes')
 
     def clean_birth_date(self):
         born = self.cleaned_data['birth_date']
@@ -93,19 +120,47 @@ class MedicationForm(forms.ModelForm):
             'end_date': forms.DateInput(attrs=_input(type='date'), format='%Y-%m-%d'),
         }
 
-    def __init__(self, *args, creating=False, **kwargs):
+    def __init__(self, *args, creating=False, profile=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.creating = creating
+        self.profile = profile
         if creating:
             del self.fields['is_active']
 
     def clean_medication_name(self):
-        return self.cleaned_data['medication_name'].strip()
+        name = self.cleaned_data['medication_name'].strip()
+        if len(name) < 2:
+            raise forms.ValidationError('Please enter the medicine name.')
+        return name
+
+    def clean_dosage(self):
+        dosage = self.cleaned_data['dosage'].strip()
+        if not dosage:
+            raise forms.ValidationError('Please enter the dosage.')
+        return dosage
+
+    def clean_start_date(self):
+        start = self.cleaned_data['start_date']
+        if start > timezone.localdate() + timedelta(days=365):
+            raise forms.ValidationError('Start date cannot be more than a year ahead.')
+        return start
 
     def clean(self):
         data = super().clean()
         start, end = data.get('start_date'), data.get('end_date')
         if start and end and end < start:  # BR-10
             self.add_error('end_date', 'End date cannot be earlier than the start date.')
+        elif end and self.creating and end < timezone.localdate():
+            self.add_error('end_date', 'A new medication cannot already be finished. Choose today or a later date.')
+
+        name, dosage = data.get('medication_name'), data.get('dosage')
+        if self.profile is not None and name and dosage:
+            same = Medication.objects.filter(
+                care_profile=self.profile, is_active=True,
+                medication_name__iexact=name, dosage__iexact=dosage,
+            ).exclude(pk=self.instance.pk)
+            if same.exists():
+                self.add_error('medication_name', 'This medicine with the same dosage is already on the list.')
         return data
 
 
