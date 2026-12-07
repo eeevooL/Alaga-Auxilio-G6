@@ -11,7 +11,10 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -24,12 +27,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-zh7=vi+r5ahn0_v7w@(#e)f8c@1vk6d$j@**w8t9d@4qih(dri'
+# All secrets and switches come from the .env file (see .env.example).
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DEBUG', 'False').strip().lower() in ('1', 'true', 'yes')
 
-ALLOWED_HOSTS = []
+TESTING = 'test' in sys.argv
+
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG or TESTING:
+        SECRET_KEY = 'dev-only-key-not-for-production'
+    else:
+        raise ImproperlyConfigured('SECRET_KEY is missing. Add SECRET_KEY=... to your .env file.')
+
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if h.strip()]
 
 
 # Application definition
@@ -60,7 +72,7 @@ ROOT_URLCONF = 'alaga_project.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -91,6 +103,13 @@ DATABASES = {
         },
     }
 }
+
+
+# `python manage.py test` uses a throwaway in-memory SQLite database so the tests
+# never touch Supabase. Set TEST_DB=postgres in .env to test against PostgreSQL.
+if TESTING and os.environ.get('TEST_DB') != 'postgres':
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']  # faster tests only
 
 
 # Password validation

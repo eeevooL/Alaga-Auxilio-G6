@@ -1,10 +1,10 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.views import ROLE_CAREGIVER, ROLE_FAMILY, role_required
 
@@ -13,11 +13,16 @@ from .forms import (
     MedicationForm, ReminderForm, ScheduleForm,
 )
 from .models import CareCircleMember, CareProfile, Medication, MedicationLog, MedicationSchedule
+from .services import active_schedules_for, mark_overdue_doses, minutes_until_reminder_due
 
 ACTIVE = CareCircleMember.STATUS_ACTIVE
 
 
-# Access helpers (only active members can view a profile)
+# ---------------------------------------------------------------------------
+# Access helpers. Every lookup goes through get_object_or_404 and filters on
+# the logged-in user, so changing an ID in the URL never shows another
+# family's record (BR-05).
+# ---------------------------------------------------------------------------
 
 def member_profile(user, pk):
     return get_object_or_404(
@@ -53,7 +58,16 @@ def _first_error(form):
     return 'Please check the form and try again.'
 
 
+def _confirm_page(request, *, title, message, confirm_label, cancel_url):
+    return render(request, 'care/confirm_delete.html', {
+        'title': title, 'message': message,
+        'confirm_label': confirm_label, 'cancel_url': cancel_url,
+    })
+
+
+# ---------------------------------------------------------------------------
 # Care profile and care circle
+# ---------------------------------------------------------------------------
 
 @login_required
 def care_profile_list(request):
@@ -66,7 +80,7 @@ def care_profile_list(request):
 @role_required(ROLE_FAMILY)
 def care_profile_create(request):
     if request.method == 'POST':
-        form = CareProfileForm(request.POST)
+        form = CareProfileForm(request.POST, user=request.user)
         if form.is_valid():
             with transaction.atomic():
                 profile = form.save(commit=False)
@@ -77,7 +91,7 @@ def care_profile_create(request):
             return redirect('care_profile_detail', pk=profile.pk)
         messages.error(request, 'Please correct the errors below.')
     else:
-        form = CareProfileForm()
+        form = CareProfileForm(user=request.user)
     return render(request, 'care/care_profile_form.html', {'form': form, 'title': 'Create Care Profile'})
 
 
@@ -100,14 +114,14 @@ def care_profile_detail(request, pk):
 def care_profile_update(request, pk):
     profile = owned_profile(request.user, pk)
     if request.method == 'POST':
-        form = CareProfileForm(request.POST, instance=profile)
+        form = CareProfileForm(request.POST, instance=profile, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, 'Care profile updated.')
             return redirect('care_profile_detail', pk=profile.pk)
         messages.error(request, 'Please correct the errors below.')
     else:
-        form = CareProfileForm(instance=profile)
+        form = CareProfileForm(instance=profile, user=request.user)
     return render(request, 'care/care_profile_form.html', {'form': form, 'title': 'Edit Care Profile'})
 
 
@@ -125,11 +139,22 @@ def care_member_add(request, pk):
     return _render_profile_detail(request, profile, add_form=form)
 
 
-@require_POST
+@require_http_methods(['GET', 'POST'])
 @role_required(ROLE_FAMILY)
 def care_member_remove(request, pk, membership_id):
     profile = owned_profile(request.user, pk)
-    membership = get_object_or_404(CareCircleMember, pk=membership_id, care_profile=profile, status=ACTIVE)
+    membership = get_object_or_404(
+        CareCircleMember.objects.select_related('user'),
+        pk=membership_id, care_profile=profile, status=ACTIVE,
+    )
+    detail_url = reverse('care_profile_detail', args=[profile.pk])
+    if request.method == 'GET':
+        return _confirm_page(
+            request, title='Remove from care circle',
+            message=f'Remove {membership.user.full_name} from the care circle of {profile.full_name}? '
+                    'They will no longer be able to see this profile. Their past dose logs are kept.',
+            confirm_label='Remove', cancel_url=detail_url,
+        )
     if membership.user_id == profile.created_by_id:
         messages.error(request, 'The person who created the profile cannot be removed.')
     else:
@@ -139,7 +164,9 @@ def care_member_remove(request, pk, membership_id):
     return redirect('care_profile_detail', pk=profile.pk)
 
 
-# Medications (family manages, circle views)
+# ---------------------------------------------------------------------------
+# Medications (family manages, everyone in the circle can view)
+# ---------------------------------------------------------------------------
 
 @login_required
 def medication_list(request, pk):
@@ -147,15 +174,15 @@ def medication_list(request, pk):
     medications = profile.medications.prefetch_related('schedules')
     return render(request, 'care/medication_list.html', {
         'profile': profile, 'medications': medications,
-        'can_manage': True,
+        'can_manage': request.user.role == ROLE_FAMILY,
     })
 
 
-@login_required
+@role_required(ROLE_FAMILY)
 def medication_create(request, pk):
     profile = member_profile(request.user, pk)
     if request.method == 'POST':
-        form = MedicationForm(request.POST, creating=True)
+        form = MedicationForm(request.POST, creating=True, profile=profile)
         if form.is_valid():
             medication = form.save(commit=False)
             medication.care_profile = profile
@@ -164,14 +191,14 @@ def medication_create(request, pk):
             return redirect('medication_detail', pk=medication.pk)
         messages.error(request, 'Please correct the errors below.')
     else:
-        form = MedicationForm(creating=True, initial={'start_date': timezone.localdate()})
+        form = MedicationForm(creating=True, profile=profile, initial={'start_date': timezone.localdate()})
     return render(request, 'care/medication_form.html', {
         'form': form, 'profile': profile, 'title': 'Add Medication',
     })
 
 
 def _render_medication_detail(request, medication, schedule_form=None):
-    can_manage = True
+    can_manage = request.user.role == ROLE_FAMILY
     if can_manage and schedule_form is None:
         schedule_form = ScheduleForm(medication=medication)
     logs = MedicationLog.objects.filter(schedule__medication=medication).select_related(
@@ -193,28 +220,42 @@ def medication_detail(request, pk):
 def medication_update(request, pk):
     medication = member_medication(request.user, pk)
     if request.method == 'POST':
-        form = MedicationForm(request.POST, instance=medication)
+        form = MedicationForm(request.POST, instance=medication, profile=medication.care_profile)
         if form.is_valid():
             form.save()
             messages.success(request, 'Medication updated.')
             return redirect('medication_detail', pk=medication.pk)
         messages.error(request, 'Please correct the errors below.')
     else:
-        form = MedicationForm(instance=medication)
+        form = MedicationForm(instance=medication, profile=medication.care_profile)
     return render(request, 'care/medication_form.html', {
         'form': form, 'profile': medication.care_profile, 'title': 'Edit Medication',
     })
 
 
-@require_POST
+@require_http_methods(['GET', 'POST'])
 @role_required(ROLE_FAMILY)
 def medication_delete(request, pk):
     medication = member_medication(request.user, pk)
+    has_logs = medication.has_logs()
+    if request.method == 'GET':
+        note = (
+            ' It already has dose logs, so it will be set to inactive instead and the history is kept.'
+            if has_logs else ' This cannot be undone.'
+        )
+        return _confirm_page(
+            request, title='Delete medication',
+            message=f'Delete {medication.medication_name} ({medication.dosage})?{note}',
+            confirm_label='Delete', cancel_url=reverse('medication_detail', args=[medication.pk]),
+        )
     profile_pk = medication.care_profile_id
-    if medication.has_logs():  # Mark inactive instead of deleting if logs exist
+    if has_logs:  # BR-10: keep the history, set inactive instead
         medication.is_active = False
         medication.save(update_fields=['is_active'])
-        messages.success(request, f'{medication.medication_name} already has dose logs, so it was set to inactive instead of deleted.')
+        messages.success(
+            request,
+            f'{medication.medication_name} already has dose logs, so it was set to inactive instead of deleted.',
+        )
         return redirect('medication_detail', pk=medication.pk)
     name = medication.medication_name
     medication.delete()
@@ -223,7 +264,7 @@ def medication_delete(request, pk):
 
 
 @require_POST
-@login_required
+@role_required(ROLE_FAMILY)
 def schedule_add(request, pk):
     medication = member_medication(request.user, pk)
     form = ScheduleForm(request.POST, medication=medication)
@@ -233,11 +274,12 @@ def schedule_add(request, pk):
         schedule.save()
         messages.success(request, 'Dose time added.')
         return redirect('medication_detail', pk=medication.pk)
+    messages.error(request, _first_error(form))
     return _render_medication_detail(request, medication, schedule_form=form)
 
 
 @require_POST
-@login_required
+@role_required(ROLE_FAMILY)
 def schedule_update(request, pk):
     schedule = member_schedule(request.user, pk)
     form = ReminderForm(request.POST, instance=schedule)
@@ -249,46 +291,58 @@ def schedule_update(request, pk):
     return redirect('medication_detail', pk=schedule.medication_id)
 
 
-@require_POST
+@require_http_methods(['GET', 'POST'])
 @role_required(ROLE_FAMILY)
 def schedule_delete(request, pk):
     schedule = member_schedule(request.user, pk)
-    medication_pk = schedule.medication_id
+    medication = schedule.medication
+    back_url = reverse('medication_detail', args=[medication.pk])
+    if request.method == 'GET':
+        if schedule.logs.exists():
+            note = ' This dose time already has logs, so it cannot be removed. Set the medication to inactive instead.'
+        else:
+            note = ' This cannot be undone.'
+        return _confirm_page(
+            request, title='Remove dose time',
+            message=f'Remove the {schedule.dose_time:%I:%M %p} dose of {medication.medication_name}?{note}',
+            confirm_label='Remove', cancel_url=back_url,
+        )
     if schedule.logs.exists():
         messages.error(request, 'This dose time already has logs. Set the medication to inactive instead.')
     else:
         schedule.delete()
         messages.success(request, 'Dose time removed.')
-    return redirect('medication_detail', pk=medication_pk)
+    return redirect('medication_detail', pk=medication.pk)
 
 
-# Dose logging (caregivers log, family views)
+# ---------------------------------------------------------------------------
+# Dose logging (caregivers log, family members view)
+# ---------------------------------------------------------------------------
 
 @login_required
 def dose_today(request, pk):
     profile = member_profile(request.user, pk)
-    today = timezone.localdate()
-    schedules = (
-        MedicationSchedule.objects
-        .filter(
-            medication__care_profile=profile,
-            medication__is_active=True,
-            medication__start_date__lte=today,
-        )
-        .filter(Q(medication__end_date__isnull=True) | Q(medication__end_date__gte=today))
-        .select_related('medication')
-        .order_by('dose_time')
-    )
+    mark_overdue_doses(profile)  # ISS-02: doses 2 hours late become Missed without running a command
+    now = timezone.localtime()
+    today = now.date()
+
+    schedules = active_schedules_for(today, profile).order_by('dose_time')
     todays_logs = {
         log.schedule_id: log
         for log in MedicationLog.objects.filter(schedule__in=schedules, scheduled_date=today)
     }
-    rows = [{'schedule': s, 'log': todays_logs.get(s.pk)} for s in schedules]
+    rows = []
+    for schedule in schedules:
+        log = todays_logs.get(schedule.pk)
+        reminder = None if log else minutes_until_reminder_due(schedule, now)  # ISS-01
+        rows.append({'schedule': schedule, 'log': log, 'reminder': reminder})
+
     history = MedicationLog.objects.filter(
         schedule__medication__care_profile=profile
     ).select_related('schedule__medication', 'logged_by')[:30]
     return render(request, 'care/dose_today.html', {
         'profile': profile, 'rows': rows, 'history': history, 'today': today,
+        'reminders': [r for r in rows if r['reminder'] is not None],
         'is_caregiver': request.user.role == ROLE_CAREGIVER,
         'missed_today': sum(1 for r in rows if r['log'] and r['log'].status == MedicationLog.STATUS_MISSED),
     })
@@ -318,7 +372,7 @@ def dose_log_create(request, schedule_id):
                     scheduled_date=date, status=form.cleaned_data['status'],
                 )
             messages.success(request, f'{medication.medication_name} marked as {form.cleaned_data["status"]}.')
-        except IntegrityError:  # Prevent duplicate logs for the same date
+        except IntegrityError:  # BR-07
             messages.error(request, 'This dose already has a log for that date.')
     return redirect('dose_today', pk=profile_pk)
 

@@ -12,6 +12,12 @@
     </div>
 </div>
 
+{% if reminders %}
+<div class="alert alert-success">
+    {% for r in reminders %}Reminder: {{ r.schedule.medication.medication_name }} ({{ r.schedule.medication.dosage }}) is due {% if r.reminder == 0 %}now{% else %}in {{ r.reminder }} minute{{ r.reminder|pluralize }}{% endif %}.{% if not forloop.last %}<br>{% endif %}{% endfor %}
+</div>
+{% endif %}
+
 {% if missed_today %}
 <div class="alert alert-error">{{ missed_today }} dose{{ missed_today|pluralize }} marked as Missed today. This needs attention.</div>
 {% endif %}
@@ -31,7 +37,7 @@
                     {% if row.log %}
                         <span class="badge {% if row.log.status == 'Given' %}badge-ok{% else %}badge-bad{% endif %}">{{ row.log.status }}</span>
                     {% else %}
-                        <span class="badge badge-muted">Not logged yet</span>
+                        {% if row.reminder is not None %}<span class="badge badge-ok">Due {% if row.reminder == 0 %}now{% else %}in {{ row.reminder }} min{% endif %}</span>{% else %}<span class="badge badge-muted">Not logged yet</span>{% endif %}
                     {% endif %}
                 </td>
                 {% if is_caregiver %}
