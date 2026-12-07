@@ -3,6 +3,7 @@ from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.utils.http import url_has_allowed_host_and_scheme
 from .forms import RegistrationForm, LoginForm, UserProfileForm
 from care.models import CareProfile
 
@@ -65,8 +66,13 @@ def login_view(request):
 
             if user is not None:
                 login(request, user)
-                next_url = request.GET.get('next')
-                return redirect(next_url or get_role_dashboard_url(user))
+                next_url = request.GET.get('next', '')
+                # ISS-03: only follow ?next= when it points to this site
+                if next_url and url_has_allowed_host_and_scheme(
+                    next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+                ):
+                    return redirect(next_url)
+                return redirect(get_role_dashboard_url(user))
             else:
                 messages.error(request, 'Invalid email or password. Please try again.')
         else:
