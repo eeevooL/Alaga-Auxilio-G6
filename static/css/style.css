@@ -323,6 +323,8 @@ button:hover,
     background: #dc2626;
 }
 .btn-sos:hover { background: #b91c1c; }
+.btn-sos:disabled { opacity: 0.55; cursor: not-allowed; background: #b91c1c; }
+.nav-soon { opacity: 0.55; cursor: default; }
 
 .status-pill-ok {
     background: #ffffff;
