@@ -1,47 +1,50 @@
 {% load static %}
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Care{% endblock %} | Alaga</title>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
-</head>
-<body class="dashboard-body">
-    <div class="dashboard-shell">
-        <header class="topbar">
-            <div class="topbar-left">
-                <span class="brand-title">Alaga</span>
-                {% if request.user.role == 'Remote Family' %}
-                    <span class="role-pill role-pill-family">Remote Family Member</span>
-                {% else %}
-                    <span class="role-pill">Local Caregiver</span>
-                {% endif %}
-            </div>
-            <nav class="topbar-nav">
-                {% if request.user.role == 'Remote Family' %}
-                    <a href="{% url 'family_dashboard' %}" class="nav-link">Care Summary</a>
-                {% else %}
-                    <a href="{% url 'caregiver_dashboard' %}" class="nav-link">Overview</a>
-                {% endif %}
-                <a href="{% url 'care_profile_list' %}" class="nav-link active">Care Profiles</a>
-                <a href="{% url 'profile' %}" class="nav-link nav-profile">Profile</a>
-                <form method="POST" action="{% url 'logout' %}" class="inline-form">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-nav-logout">Log Out</button>
-                </form>
-            </nav>
-        </header>
-
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert {% if message.tags == 'error' %}alert-error{% else %}alert-success{% endif %}">
-                    {{ message }}
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#064e3b">
+        <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2212%22%20fill%3D%22%23064e3b%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2248%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%2Cserif%22%20font-size%3D%2248%22%20font-weight%3D%22bold%22%20fill%3D%22white%22%3EA%3C%2Ftext%3E%3C%2Fsvg%3E">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&amp;family=Fraunces:wght@600;700&amp;display=swap">
+        <title>{% block title %}Care{% endblock %} | Alaga</title>
+        <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    </head>
+    <body>
+        <a class="skip" href="#content">Skip to content</a>
+        <div class="workspace">
+            <aside class="rail">
+                <a class="wordmark" href="/dashboard/" aria-label="Alaga dashboard"><span class="brand">Alaga</span></a>
+                <input type="checkbox" id="show-menu" class="menu-switch" aria-controls="navigation">
+                <label for="show-menu" class="menu-label">Menu</label>
+                <nav id="navigation" aria-label="Main navigation">
+                    {% if request.user.role == 'Remote Family' %}
+                    <a href="{% url 'family_dashboard' %}" {% if request.resolver_match.url_name == 'family_dashboard' %}aria-current="page"{% endif %}>Care summary</a>
+                    {% else %}
+                    <a href="{% url 'caregiver_dashboard' %}" {% if request.resolver_match.url_name == 'caregiver_dashboard' %}aria-current="page"{% endif %}>Care summary</a>
+                    {% endif %}
+                    <a href="{% url 'care_profile_list' %}" {% if request.resolver_match.url_name == 'care_profile_list' %}aria-current="page"{% endif %}>Care profiles</a>
+                    <a href="{% url 'profile' %}" {% if request.resolver_match.url_name == 'profile' %}aria-current="page"{% endif %}>My profile</a>
+                    <form method="POST" action="{% url 'logout' %}" class="inline-form">
+                        {% csrf_token %}
+                        <button type="submit" class="logout">Log Out</button>
+                    </form>
+                </nav>
+                <div class="identity">
+                    <span class="initial">{{ request.user.full_name|first }}</span>
+                    <div>
+                        <strong>{{ request.user.full_name }}</strong><small>{{ request.user.role }}</small>
+                    </div>
                 </div>
-            {% endfor %}
-        {% endif %}
-
-        {% block content %}{% endblock %}
-    </div>
-</body>
+            </aside>
+            <main id="content" class="canvas">{% for message in messages %}
+                <div role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}" class="notice {% if message.level_tag == 'error' %}negative{% endif %}">{{ message }}
+                </div>
+                {% endfor %}
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </body>
 </html>

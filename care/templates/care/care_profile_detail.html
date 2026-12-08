@@ -1,61 +1,57 @@
 {% extends 'care/base.html' %}
 {% block title %}{{ profile.full_name }}{% endblock %}
 {% block content %}
-<div class="page-head">
-    <div>
-        <h1>{{ profile.full_name }}</h1>
-        <p class="subtitle">Age {{ profile.age }} &middot; Born {{ profile.birth_date|date:"F j, Y" }}</p>
+<header class="hero">
+    <div class="hero-copy">
+        <p class="kicker">Care profile</p><span class="initial">{{ profile.full_name|first }}</span>
+        <h1>{{ profile.full_name }}
+        </h1>
+        <p>Age {{ profile.age }} · Born {{ profile.birth_date|date:"F j, Y" }}</p>
+        <div class="actions">
+            <a class="button primary" href="{% url 'dose_today' profile.pk %}">Today’s doses</a><a class="button secondary" href="{% url 'medication_list' profile.pk %}">Medications</a>{% if request.user.role == 'Remote Family' %}<a class="button secondary" href="{% url 'medication_create' profile.pk %}">Add Medication</a>{% endif %}{% if is_creator %}<a class="button secondary" href="{% url 'care_profile_update' profile.pk %}">Edit profile</a>{% endif %}
+        </div>
     </div>
-    <div class="actions">
-        <a href="{% url 'dose_today' profile.pk %}" class="btn-inline">Today's Doses</a>
-        <a href="{% url 'medication_list' profile.pk %}" class="btn-inline btn-outline">Medications</a>
-        {% if request.user.role == 'Remote Family' %}<a href="{% url 'medication_create' profile.pk %}" class="btn-inline btn-outline">+ Add Medication</a>{% endif %}
-        {% if is_creator %}<a href="{% url 'care_profile_update' profile.pk %}" class="btn-inline btn-outline">Edit</a>{% endif %}
-    </div>
-</div>
-
-<div class="card-grid">
-    <div class="surface">
-        <h2>Medical Info</h2>
-        <dl class="info-list">
-            <dt>Blood type</dt><dd>{{ profile.blood_type }}</dd>
-            <dt>Conditions</dt><dd>{{ profile.conditions|default:"None listed"|linebreaksbr }}</dd>
-            <dt>Allergies</dt><dd>{{ profile.allergies|default:"None listed"|linebreaksbr }}</dd>
-            <dt>Insurance</dt><dd>{{ profile.insurance_info|default:"None listed" }}</dd>
-            <dt>Emergency notes</dt><dd>{{ profile.emergency_medical_notes|default:"None listed"|linebreaksbr }}</dd>
+</header>
+<div class="detail-layout">
+    <section class="sheet">
+        <h2>Medical information</h2>
+        <dl class="facts">
+            <div>
+                <dt>Blood type</dt><dd>{{ profile.blood_type }}</dd>
+            </div>
+            <div>
+                <dt>Conditions</dt><dd>{{ profile.conditions|default:"None listed"|linebreaksbr }}</dd>
+            </div>
+            <div>
+                <dt>Allergies</dt><dd>{{ profile.allergies|default:"None listed"|linebreaksbr }}</dd>
+            </div>
+            <div>
+                <dt>Insurance</dt><dd>{{ profile.insurance_info|default:"None listed" }}</dd>
+            </div>
+            <div>
+                <dt>Emergency notes</dt><dd>{{ profile.emergency_medical_notes|default:"None listed"|linebreaksbr }}</dd>
+            </div>
         </dl>
-    </div>
-
-    <div class="surface">
-        <h2>Care Circle</h2>
-        <p class="panel-desc">People who can see this profile.</p>
-        <table class="data-table">
-            <tbody>
-            {% for m in members %}
-                <tr>
-                    <td>{{ m.user.full_name }}<br><span class="muted">{{ m.user.email }}</span></td>
-                    <td><span class="badge">{{ m.user.role }}</span></td>
-                    {% if is_creator %}
-                    <td class="right">
-                        {% if m.user_id != profile.created_by_id %}
-                        <a href="{% url 'care_member_remove' profile.pk m.pk %}" class="btn-small btn-danger">Remove</a>
-                        {% else %}<span class="muted">Creator</span>{% endif %}
-                    </td>
-                    {% endif %}
-                </tr>
+    </section>
+    <section class="sheet tint">
+        <h2>Care circle</h2>
+        <p>People who can see this profile.</p>
+        <ul class="members">{% for m in members %}
+            <li>
+                <strong>{{ m.user.full_name }}</strong><small>{{ m.user.email }}</small><span class="tag">{{ m.user.role }}</span>
+                {% if is_creator %}{% if m.user_id != profile.created_by_id %}<a class="button danger" href="{% url 'care_member_remove' profile.pk m.pk %}">Remove</a>{% else %}<small>Creator</small>{% endif %}{% endif %}
+            </li>
             {% endfor %}
-            </tbody>
-        </table>
-
+        </ul>
         {% if is_creator and add_form %}
         <form method="POST" action="{% url 'care_member_add' profile.pk %}" class="stack-form" novalidate>
             {% csrf_token %}
             <label for="{{ add_form.email.id_for_label }}">Add to care circle</label>
             {{ add_form.email }}
-            {% if add_form.email.errors %}<ul class="field-error">{{ add_form.email.errors }}</ul>{% endif %}
-            <button type="submit" class="btn-small">Add Member</button>
+            {% if add_form.email.errors %}{{ add_form.email.errors }}{% endif %}
+            <button type="submit" class="primary">Add Member</button>
         </form>
         {% endif %}
-    </div>
+    </section>
 </div>
 {% endblock %}
