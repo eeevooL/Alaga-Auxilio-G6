@@ -353,6 +353,13 @@ class MedicationTests(CareTestBase):
 # ---------------------------------------------------------------------------
 
 class DoseLogTests(CareTestBase):
+    def setUp(self):
+        super().setUp()
+        # Late dose time so the automatic Missed marking never fires during these
+        # tests, whatever time of day they run.
+        self.sched.dose_time = time(23, 59)
+        self.sched.save()
+
     def log(self, status='Given', day=None, sched=None):
         data = {'status': status}
         if day is not None:
@@ -467,3 +474,47 @@ class ReminderAndMissedDoseTests(CareTestBase):
         with self._fixed_now(self.at(15, 0)):
             call_command('mark_missed_doses')
         self.assertEqual(MedicationLog.objects.get().status, 'Missed')
+
+
+# ---------------------------------------------------------------------------
+# Demo data for the deployed site
+# ---------------------------------------------------------------------------
+
+class SeedDemoTests(TestCase):
+    def test_seed_creates_one_account_per_role_and_sample_care_data(self):
+        call_command('seed_demo')
+        family = User.objects.get(email__iexact='family@alaga.com')
+        caregiver = User.objects.get(email__iexact='caregiver@alaga.com')
+        self.assertEqual((family.role, caregiver.role), (FAMILY, CAREGIVER))
+        self.assertTrue(family.check_password('Famil1234'))
+        self.assertTrue(caregiver.check_password('Caregiver1234'))
+        profile = CareProfile.objects.get(full_name='Lola Maria Santos')
+        self.assertEqual(profile.members.filter(status='Active').count(), 2)
+        self.assertEqual(Medication.objects.filter(care_profile=profile).count(), 3)
+        self.assertEqual(MedicationSchedule.objects.count(), 4)
+        self.assertEqual(MedicationLog.objects.count(), 20)
+
+    def test_seed_can_be_run_twice_without_duplicates_or_password_changes(self):
+        call_command('seed_demo')
+        user = User.objects.get(email__iexact='family@alaga.com')
+        user.set_password('MyOwnPassword9')
+        user.save()
+        call_command('seed_demo')
+        self.assertEqual(User.objects.count(), 2)
+        self.assertEqual(CareProfile.objects.count(), 1)
+        self.assertEqual(MedicationLog.objects.count(), 20)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('MyOwnPassword9'))
+        call_command('seed_demo', '--reset-passwords')
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('Famil1234'))
+
+    def test_demo_accounts_can_log_in_with_the_documented_details(self):
+        call_command('seed_demo')
+        for typed, dashboard in [('Family@alaga.com', 'family_dashboard'), ('Caregiver@alaga.com', 'caregiver_dashboard')]:
+            password = 'Famil1234' if typed.startswith('Family') else 'Caregiver1234'
+            r = self.client.post(reverse('login'), {'email': typed, 'password': password})
+            self.assertRedirects(r, reverse(dashboard))
+        profile = CareProfile.objects.get()
+        r = self.client.get(reverse('dose_today', args=[profile.pk]))
+        self.assertContains(r, 'Metformin')
