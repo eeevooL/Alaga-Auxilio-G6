@@ -1,82 +1,54 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Caregiver Dashboard | Alaga</title>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
-</head>
-<body class="dashboard-body">
-    <div class="dashboard-shell">
-        <header class="topbar">
-            <div class="topbar-left">
-                <span class="brand-title">Alaga</span>
-                <span class="role-pill">Local Caregiver</span>
-            </div>
-            <nav class="topbar-nav">
-                <a href="{% url 'caregiver_dashboard' %}" class="nav-link active">Overview</a>
-                <a href="{% url 'care_profile_list' %}" class="nav-link">Log Doses</a>
-                <span class="nav-link nav-soon" title="Planned for a later release">Wellness Check-In (soon)</span>
-                <span class="nav-link nav-soon" title="Planned for a later release">Care Notes (soon)</span>
-                <span class="nav-link nav-soon" title="Planned for a later release">Emergency Directory (soon)</span>
-                <a href="{% url 'profile' %}" class="nav-link nav-profile">Profile</a>
-                <form method="POST" action="{% url 'logout' %}" class="inline-form">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-nav-logout">Log Out</button>
-                </form>
-            </nav>
-        </header>
-
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert {% if message.tags == 'error' %}alert-error{% else %}alert-success{% endif %}">
-                    {{ message }}
-                </div>
-            {% endfor %}
-        {% endif %}
-
-        <section class="welcome-banner">
-            <div>
-                <h1>Welcome, {{ request.user.full_name }}</h1>
-                <p class="subtitle">On-site care workspace: record today's medications, wellness check-in, and urgent updates.</p>
-            </div>
-            <button type="button" class="btn-sos" disabled title="Planned for a later release">Emergency SOS (coming soon)</button>
-        </section>
-
-        <div class="dashboard-grid">
-            <div class="panel">
-                <h2>Today's Medication Log</h2>
-                <p class="panel-desc">Mark scheduled doses as Given or Missed for the shared family record.</p>
-                {% if care_profiles %}
-                    <div class="empty-box">
-                {% for p in care_profiles %}
-                    <a href="{% url 'dose_today' p.pk %}">Log doses for {{ p.full_name }}</a>{% if not forloop.last %}<br>{% endif %}
-                {% endfor %}
-            </div>
-                {% else %}
-                    <div class="empty-box">No active care profile linked yet. Ask the family member to add your email to their care profile.</div>
-                {% endif %}
-            </div>
-
-            <div class="panel">
-                <h2>Daily Wellness Check-In</h2>
-                <p class="panel-desc">Submit today's mood, appetite, sleep hours, and unusual observations.</p>
-                <div class="empty-box">Coming soon: the daily wellness check-in is planned for a later release.</div>
-            </div>
-
-            <div class="panel">
-                <h2>Family Instructions & Care Notes</h2>
-                <p class="panel-desc">View care instructions from Remote Family Members and post replies.</p>
-                <div class="empty-box">Coming soon: care notes are planned for a later release.</div>
-            </div>
-
-            <div class="panel">
-                <h2>Emergency Directory & Medical Info</h2>
-                <p class="panel-desc">Quick access to primary physician, hospital contacts, blood type, and allergies.</p>
-                <div class="empty-box">Coming soon: the emergency directory is planned for a later release.</div>
-            </div>
+{% extends 'care/base.html' %}
+{% block title %}Caregiver dashboard{% endblock %}
+{% block content %}
+<header class="hero">
+    <div class="hero-copy">
+        <p class="kicker">Caregiver dashboard</p>
+        <h1>Welcome, {{ request.user.full_name }}
+        </h1>
+        <p>Your workspace for on-site care.</p>
+        <div class="actions">
+            <button type="button" class="sos" disabled>Emergency SOS (coming soon)</button>
         </div>
     </div>
-</body>
-</html>
+</header>
+<div class="dashboard-layout">
+    <section class="today">
+        <header class="section-title">
+            <div>
+                <p class="kicker">{% now "l, F j" %}</p>
+                <h2>Today’s care</h2>
+            </div>
+        </header>
+        <p>Record a scheduled dose as Given or Missed.</p>
+        <ul class="roster">{% for p in care_profiles %}
+            <li>
+                <a href="{% url 'dose_today' p.pk %}"><span class="initial">{{ p.full_name|first }}</span><span><strong>{{ p.full_name }}</strong><small>Log today’s doses</small></span></a>
+            </li>
+            {% empty %}
+            <li class="empty">Ask a family member to add your email to their care circle.</li>
+            {% endfor %}
+        </ul>
+    </section>
+    <aside class="metric">
+        <span class="kicker">Care profiles</span><strong>{{ care_profiles|length }}</strong><a class="button secondary" href="{% url 'care_profile_list' %}">View care profiles</a>
+    </aside>
+</div>
+<section class="planned">
+    <header class="section-title">
+        <h2>More care tools</h2>
+        <span class="tag warm">Coming soon</span>
+    </header>
+    <ul>
+        <li>
+            <strong>Wellness check-in</strong><p>Mood, appetite, sleep and observations.</p>
+        </li>
+        <li>
+            <strong>Care notes</strong><p>Family instructions and caregiver replies.</p>
+        </li>
+        <li>
+            <strong>Emergency directory</strong><p>Physician, hospital and medical contacts.</p>
+        </li>
+    </ul>
+</section>
+{% endblock %}

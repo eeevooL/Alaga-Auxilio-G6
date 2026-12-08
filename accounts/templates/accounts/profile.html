@@ -1,33 +1,38 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Profile — Alaga</title>
-    {% load static %}
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
-</head>
-<body>
-    <main class="container">
-        <h1>My Profile</h1>
-
-        {% if messages %}
-            {% for message in messages %}
-                <div class="alert">{{ message }}</div>
-            {% endfor %}
-        {% endif %}
-
+{% extends 'care/base.html' %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<header class="hero">
+    <div class="hero-copy">
+        <p class="kicker">Account</p>
+        <h1>My profile</h1>
+        <p>{{ user_obj.full_name }}</p>
+    </div>
+</header>
+<div class="editor">
+    <aside>
+        <h2>Account details</h2>
+        <p>Your role is fixed after registration.</p><span class="tag">{{ user_obj.role }}</span>
+    </aside>
+    <section>
         <form method="post">
             {% csrf_token %}
-            {{ form.as_p }}
-
-            <p>
-                <label>Role (cannot be changed):</label>
-                <strong>{{ user_obj.role }}</strong>
-            </p>
-
+            {{ form.non_field_errors }}
+            <div class="field-grid">
+                <div class="field">
+                    <label for="{{ form.full_name.id_for_label }}">{{ form.full_name.label }}</label>
+                    {{ form.full_name }}
+                    {{ form.full_name.errors }}
+                    {% if form.full_name.help_text %}<p class="hint" id="{{ form.full_name.auto_id }}_helptext">{{ form.full_name.help_text }}</p>{% endif %}
+                </div>
+                <div class="field">
+                    <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+                    {{ form.email }}
+                    {{ form.email.errors }}
+                    {% if form.email.help_text %}<p class="hint" id="{{ form.email.auto_id }}_helptext">{{ form.email.help_text }}</p>{% endif %}
+                </div>
+            </div>
             <button type="submit">Save Changes</button>
         </form>
-    </main>
-</body>
-</html>
+    </section>
+</div>
+{% endblock %}

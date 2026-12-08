@@ -1,37 +1,42 @@
 {% extends 'care/base.html' %}
 {% block title %}Medications{% endblock %}
 {% block content %}
-<div class="page-head">
-    <div>
+<header class="hero">
+    <div class="hero-copy">
+        <p class="kicker">Medication plan</p>
         <h1>Medications</h1>
-        <p class="subtitle">{{ profile.full_name }}</p>
+        <p>{{ profile.full_name }}</p>
+        <div class="actions">
+            <a class="button secondary" href="{% url 'dose_today' profile.pk %}">Today’s doses</a>{% if can_manage %}<a class="button secondary" href="{% url 'medication_create' profile.pk %}">Add Medication</a>{% endif %}
+        </div>
     </div>
-    <div class="actions">
-        <a href="{% url 'dose_today' profile.pk %}" class="btn-inline btn-outline">Today's Doses</a>
-        {% if can_manage %}<a href="{% url 'medication_create' profile.pk %}" class="btn-inline">+ Add Medication</a>{% endif %}
-    </div>
-</div>
-
-<div class="surface">
-{% if medications %}
-    <table class="data-table">
-        <thead><tr><th>Medicine</th><th>Dosage</th><th>Dose times</th><th>Dates</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-        {% for med in medications %}
-            <tr>
-                <td><strong>{{ med.medication_name }}</strong></td>
-                <td>{{ med.dosage }}</td>
-                <td>{% for s in med.schedules.all %}{{ s.dose_time|time:"g:i A" }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No times yet</span>{% endfor %}</td>
-                <td>{{ med.start_date|date:"M j, Y" }}{% if med.end_date %} to {{ med.end_date|date:"M j, Y" }}{% else %} (ongoing){% endif %}</td>
-                <td>{% if med.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-muted">Inactive</span>{% endif %}</td>
-                <td class="right"><a href="{% url 'medication_detail' med.pk %}" class="btn-inline btn-outline btn-tiny">Open</a></td>
-            </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-{% else %}
-    <div class="empty-box">No medications yet.{% if can_manage %} Add the first one to start the dose schedule.{% endif %}</div>
-    {% if can_manage %}<p class="empty-cta"><a href="{% url 'medication_create' profile.pk %}" class="btn-inline">+ Add Medication</a></p>{% endif %}
-{% endif %}
-</div>
+</header>
+<ul class="directory prescriptions">{% for med in medications %}
+    <li>
+        <div class="section-title">
+            <div>
+                <small>Medicine</small>
+                <h2>{{ med.medication_name }}
+                </h2>
+            </div>
+            {% if med.is_active %}<span class="tag given">Active</span>{% else %}<span class="tag">Inactive</span>{% endif %}
+        </div>
+        <dl class="prescription-facts">
+            <div>
+                <dt>Dosage</dt><dd>{{ med.dosage }}</dd>
+            </div>
+            <div>
+                <dt>Dose times</dt><dd>{% for s in med.schedules.all %}{{ s.dose_time|time:"g:i A" }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted">No times yet</span>{% endfor %}</dd>
+            </div>
+            <div>
+                <dt>Dates</dt><dd>{{ med.start_date|date:"M j, Y" }}{% if med.end_date %} to {{ med.end_date|date:"M j, Y" }}{% else %} (ongoing){% endif %}</dd>
+            </div>
+        </dl>
+        <a class="button secondary" href="{% url 'medication_detail' med.pk %}">Open medication</a>
+    </li>
+    {% empty %}
+    <li class="empty">No medications yet.{% if can_manage %} Add the first one to start the dose schedule.{% endif %}{% if can_manage %}<a class="button secondary" href="{% url 'medication_create' profile.pk %}">Add Medication</a>{% endif %}
+    </li>
+    {% endfor %}
+</ul>
 {% endblock %}
